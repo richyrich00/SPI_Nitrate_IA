@@ -1,2 +1,2 @@
 # SPI_Nitrate_IA
-Hydroclimatic variability and nitrate contamination in private drinking water wells across Iowa
+Scripts for _Hydroclimatic variability and nitrate contamination in private drinking water wells across Iowa_ manuscript by Remigio et al., Journal of Enviornmental Managememnt
