@@ -2,6 +2,17 @@
 ## Representative R model-fitting statement: SPI-12
 ## SPI-12 cumulative lag model (lags 0–59)
 
+
+## Representative principal R model-fitting statement: SPI-1
+
+library(gamm4)
+
+# SPI-12 cumulative lag model for Lag 0–59
+# Models for additional cumulative structures can be modified (e.g. Lag 0, Lag 0-1, Lag 0-2, ... Lag 0-58, and Lag 0-59)
+# for defined cumulative lag statements
+# Reference category: Near normal SPI conditions
+# Outcome: log-transformed nitrate concentration
+
 lag_terms <- paste0("spi12_mod_L", 0:59)
 
 covariates <- c(
