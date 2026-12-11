@@ -1,19 +1,51 @@
-## Representative cumulative coefficient and SE calculation (SPI-1 (_model_SPI1_), applicable to SPI-12)
+## Representative cumulative coefficient and SE calculation (SPI-1 (model_SPI1), applicable to SPI-12)
 
-### Extract model coefficients and variance-covariance matrix
+# Extract model coefficients and variance-covariance matrix
 b <- coef(model_SPI1$gam)
 V <- vcov(model_SPI1$gam)
 
-# Example: Very wet versus Near normal, cumulatively over lags 0–11
+# SPI categories evaluated relative to "Near normal"
+spi_categories <- c(
+  "Severly dry",
+  "Moderately dry",
+  "Moderately wet",
+  "Very wet"
+)
+
+# Specify cumulative lag window (0-11 months)
 lag_terms <- paste0("spi1_mod_L", 0:11)
-terms <- paste0(lag_terms, "Very wet")
 
-# Cumulative coefficient
-beta_cum <- sum(b[terms])
+# Initialize results table
+results_SPI1 <- data.frame()
 
-# Cumulative standard error, accounting for cross-lag covariance
-se_cum <- sqrt(sum(V[terms, terms]))
+# Calculate cumulative estimates for each SPI category
+for (category in spi_categories) {
 
-# Wald 95% confidence interval on the log scale
-CI_lower <- beta_cum - 1.96 * se_cum
-CI_upper <- beta_cum + 1.96 * se_cum
+  # Identify category-specific coefficients across lags
+  terms <- paste0(lag_terms, category)
+
+  # Cumulative coefficient
+  beta_cum <- sum(b[terms])
+
+  # Cumulative standard error, accounting for cross-lag covariance
+  se_cum <- sqrt(sum(V[terms, terms]))
+
+  # Wald 95% confidence interval on the log scale
+  CI_lower <- beta_cum - 1.96 * se_cum
+  CI_upper <- beta_cum + 1.96 * se_cum
+
+  # Store results
+  results_SPI1 <- rbind(
+    results_SPI1,
+    data.frame(
+      Category = category,
+      Beta = beta_cum,
+      SE = se_cum,
+      CI_lower = CI_lower,
+      CI_upper = CI_upper
+    )
+  )
+}
+
+# Display cumulative estimates
+print(results_SPI1)
