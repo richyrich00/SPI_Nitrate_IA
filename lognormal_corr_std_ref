@@ -1,0 +1,24 @@
+# Lognormal correction and standardized reference concentration
+sigma2 <- sigma(model_SPI1$mer)^2
+
+reference_data <- dat
+
+for (v in lag_terms) {
+  reference_data[[v]][] <- "Near normal"
+}
+
+eta_ref <- predict(
+  model_SPI1$gam,
+  newdata = reference_data,
+  type = "link"
+)
+
+mu_ref <- mean(exp(eta_ref + sigma2 / 2) - 1)
+
+# Adjusted difference in nitrate concentration (mg/L)
+delta <- (mu_ref + 1) * (exp(beta_cum) - 1)
+
+# Back-transformed Wald 95% confidence intervals
+# Reference concentration and residual variance held fixed
+lower <- (mu_ref + 1) * (exp(beta_cum - 1.96 * se_cum) - 1)
+upper <- (mu_ref + 1) * (exp(beta_cum + 1.96 * se_cum) - 1)
