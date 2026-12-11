@@ -1,0 +1,19 @@
+## Representative cumulative coefficient and SE calculation (SPI-1, applicable to SPI-12)
+
+### Extract model coefficients and variance-covariance matrix
+b <- coef(model_SPI1$gam)
+V <- vcov(model_SPI1$gam)
+
+# Example: Very wet versus Near normal, cumulatively over lags 0–11
+lag_terms <- paste0("spi1_mod_L", 0:11)
+terms <- paste0(lag_terms, "Very wet")
+
+# Cumulative coefficient
+beta_cum <- sum(b[terms])
+
+# Cumulative standard error, accounting for cross-lag covariance
+se_cum <- sqrt(sum(V[terms, terms]))
+
+# Wald 95% confidence interval on the log scale
+CI_lower <- beta_cum - 1.96 * se_cum
+CI_upper <- beta_cum + 1.96 * se_cum
