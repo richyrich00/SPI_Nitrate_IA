@@ -1,0 +1,28 @@
+
+## Representative R model-fitting statement: SPI-12
+## SPI-12 cumulative lag model (lags 0–59)
+
+lag_terms <- paste0("spi12_mod_L", 0:59)
+
+covariates <- c(
+  "NearAFO_Dist",
+  "Dataset",
+  "Count_10kmHogs",
+  "Month_Year",
+  "Elevation",
+  "Well_Depth",
+  "s(LAT, LONG)"
+)
+
+model_formula <- reformulate(
+  termlabels = c(lag_terms, covariates),
+  response = "log_ImputedValue"
+)
+
+model_SPI12 <- gamm4(
+  model_formula,
+  random = ~(1 | HUC_12/UnqWellLocID),
+  family = gaussian(link = "identity"),
+  data = dat,
+  na.action = na.fail
+)
