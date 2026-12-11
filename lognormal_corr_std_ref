@@ -1,24 +1,55 @@
 # Lognormal correction and standardized reference concentration
+
+# Extract residual variance for lognormal correction
 sigma2 <- sigma(model_SPI1$mer)^2
 
+# Specify cumulative lag window
+lag_terms <- paste0("spi1_mod_L", 0:11)
+
+# Create reference dataset with near-normal conditions at all lags
 reference_data <- dat
 
 for (v in lag_terms) {
   reference_data[[v]][] <- "Near normal"
 }
 
+# Predict reference concentrations on the log scale
 eta_ref <- predict(
   model_SPI1$gam,
   newdata = reference_data,
   type = "link"
 )
 
+# Back-transform predictions with lognormal correction
+# Average across the observed covariate distribution
 mu_ref <- mean(exp(eta_ref + sigma2 / 2) - 1)
 
-# Adjusted difference in nitrate concentration (mg/L)
-delta <- (mu_ref + 1) * (exp(beta_cum) - 1)
+# Initialize columns for back-transformed estimates
+results_SPI1$Reference_mgL <- mu_ref
+results_SPI1$Difference_mgL <- NA_real_
+results_SPI1$Lower_mgL <- NA_real_
+results_SPI1$Upper_mgL <- NA_real_
 
-# Back-transformed Wald 95% confidence intervals
-# Reference concentration and residual variance held fixed
-lower <- (mu_ref + 1) * (exp(beta_cum - 1.96 * se_cum) - 1)
-upper <- (mu_ref + 1) * (exp(beta_cum + 1.96 * se_cum) - 1)
+# Calculate adjusted differences for each SPI category
+for (i in seq_len(nrow(results_SPI1))) {
+
+  # Extract cumulative coefficient and standard error
+  beta_cum <- results_SPI1$Beta[i]
+  se_cum <- results_SPI1$SE[i]
+
+  # Adjusted difference in nitrate concentration (mg/L)
+  delta <- (mu_ref + 1) * (exp(beta_cum) - 1)
+
+  # Back-transformed Wald 95% confidence intervals
+  # Reference concentration and residual variance held fixed
+  lower <- (mu_ref + 1) * (exp(beta_cum - 1.96 * se_cum) - 1)
+  upper <- (mu_ref + 1) * (exp(beta_cum + 1.96 * se_cum) - 1)
+
+  # Store results
+  results_SPI1$Difference_mgL[i] <- delta
+  results_SPI1$Lower_mgL[i] <- lower
+  results_SPI1$Upper_mgL[i] <- upper
+}
+
+# Display results
+print(results_SPI1)
