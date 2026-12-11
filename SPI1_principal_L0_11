@@ -1,0 +1,34 @@
+## Representative principal R model-fitting statement: SPI-1
+
+library(gamm4)
+
+# SPI-1 cumulative lag model (lags 0–11)
+# Reference category: Near normal SPI conditions
+# Outcome: log-transformed nitrate concentration
+
+model_SPI1 <- gamm4(
+  log_ImputedValue ~
+    spi1_mod_L0 +
+    spi1_mod_L1 +
+    spi1_mod_L2 +
+    spi1_mod_L3 +
+    spi1_mod_L4 +
+    spi1_mod_L5 +
+    spi1_mod_L6 +
+    spi1_mod_L7 +
+    spi1_mod_L8 +
+    spi1_mod_L9 +
+    spi1_mod_L10 +
+    spi1_mod_L11 +
+    NearAFO_Dist +
+    Dataset +
+    Count_10kmHogs +
+    Month_Year +
+    Elevation +
+    Well_Depth +
+    s(LAT, LONG),
+  random = ~(1 | HUC_12/UnqWellLocID),
+  family = gaussian(link = "identity"),
+  data = dat,
+  na.action = na.fail
+)
