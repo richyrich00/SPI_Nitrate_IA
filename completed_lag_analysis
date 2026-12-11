@@ -1,0 +1,360 @@
+#------------------------------------------------------------------------------#
+#------------ Drought, extreme precipitation, and groundwater nitrate ----------#
+#------------------------------ Cumulative lag analysis ------------------------#
+#---------------- Generalized additive mixed models (GAMMs) -------------------#
+#------------------------------------------------------------------------------#
+
+
+#-------------------------------- Load packages -------------------------------#
+
+library(gamm4)
+library(mgcv)
+library(lme4)
+library(dplyr)
+library(zoo)
+
+
+#------------------------------ Analytical settings ---------------------------#
+
+# Specify SPI metrics
+spi_metrics <- c("spi1", "spi12")
+
+# Specify cumulative lag windows for each SPI metric
+spi1_lags <- c(0, 2, 5, 8, 11)
+spi12_lags <- c(0, 11, 23, 35, 47, 59)
+
+# Define SPI categories evaluated relative to near-normal conditions
+spi_categories <- c(
+  "Severely dry",
+  "Moderately dry",
+  "Moderately wet",
+  "Very wet"
+)
+
+# Define factor levels with near-normal conditions as the reference
+spi_levels <- c("Near normal", spi_categories)
+
+# Initialize table to store results across SPI metrics and lag windows
+results <- data.frame()
+
+
+#----------------------------- Loop across SPI metrics ------------------------#
+
+for (spi in spi_metrics) {
+
+  #------------------------------- Loading data -------------------------------#
+
+  # Analytical datasets contain restricted data and are not publicly available.
+  # File names are provided for illustrative purposes.
+
+  if (spi == "spi1") {
+
+    raw <- readRDS("IA_spi1_PW_df.RDS")
+    lag_windows <- spi1_lags
+    max_lag <- 11
+
+  } else {
+
+    raw <- readRDS("IA_spi12_PW_df.RDS")
+    lag_windows <- spi12_lags
+    max_lag <- 59
+
+  }
+
+
+  #------------------------------ Data preparation ----------------------------#
+
+  # Define monthly temporal variable
+  raw$Month_Year <- as.yearmon(
+    as.character(raw$date_Month_Yr),
+    format = "%Y-%m"
+  )
+
+  # Restrict observations to the study period: January 1991-December 2011
+  raw <- raw %>%
+    filter(
+      Month_Year >= as.yearmon("1991-01"),
+      Month_Year <= as.yearmon("2011-12")
+    )
+
+  # Log-transform nitrate concentrations
+  raw$log_ImputedValue <- log(raw$ImputedValue + 1)
+
+  # Define original SPI exposure variables
+  raw_cols <- c(
+    paste0(spi, ".cat"),
+    paste0(spi, ".cat_Lag", 1:max_lag)
+  )
+
+  # Define harmonized SPI exposure variables
+  spi_cols <- paste0(spi, "_mod_L", 0:max_lag)
+
+
+  #-------------------------- Harmonize SPI categories -------------------------#
+
+  # Combine extremely dry and severely dry conditions
+  # Combine extremely wet and very wet conditions
+
+  for (i in seq_along(raw_cols)) {
+
+    x <- as.character(raw[[raw_cols[i]]])
+
+    x[x %in% c("Extremely dry", "Severely dry")] <- "Severely dry"
+
+    x[x == "Extremely wet"] <- "Very wet"
+
+    # Assign near-normal conditions as the reference category
+    raw[[spi_cols[i]]] <- factor(x, levels = spi_levels)
+
+  }
+
+
+  #--------------------------- Define model covariates ------------------------#
+
+  covariates <- c(
+    "NearAFO_Dist",
+    "Dataset",
+    "Count_10kmHogs",
+    "Month_Year",
+    "Elevation",
+    "Well_Depth"
+  )
+
+
+  #------------------------ Loop across cumulative lag windows ----------------#
+
+  for (L in lag_windows) {
+
+    # Display progress
+    message("Running ", spi, ": cumulative lag 0-", L)
+
+
+    #------------------------- Define cumulative exposure ----------------------#
+
+    # Include all monthly SPI terms within the specified lag window
+    lag_terms <- paste0(spi, "_mod_L", 0:L)
+
+    # Identify variables required for the current model
+    required <- c(
+      "log_ImputedValue",
+      lag_terms,
+      covariates,
+      "LAT",
+      "LONG",
+      "HUC_12",
+      "UnqWellLocID"
+    )
+
+    # Restrict to complete observations for the current lag window
+    dat <- raw[complete.cases(raw[, required]), ]
+
+    dat <- droplevels(dat)
+
+
+    #-------------------------- Define model formula --------------------------#
+
+    # Include lag-specific SPI terms, adjustment covariates,
+    # and a two-dimensional spatial smooth
+
+    model_formula <- as.formula(
+      paste(
+        "log_ImputedValue ~",
+        paste(
+          c(lag_terms, covariates, "s(LAT, LONG)"),
+          collapse = " + "
+        )
+      )
+    )
+
+
+    #----------------------------- Fit GAMM -----------------------------------#
+
+    # GAMM model with nested random intercepts for private wells
+    # within HUC-12 subwatersheds
+
+    model <- gamm4(
+      formula = model_formula,
+      random = ~(1 | HUC_12 / UnqWellLocID),
+      family = gaussian(link = "identity"),
+      data = dat,
+      na.action = na.fail
+    )
+
+
+    #------------------ Extract coefficients and residual variance ------------#
+
+    # Model coefficients
+    b <- coef(model$gam)
+
+    # Variance-covariance matrix
+    V <- vcov(model$gam)
+
+    # Residual variance for lognormal correction
+    sigma2 <- sigma(model$mer)^2
+
+
+    #--------------------- Standardized reference concentration ---------------#
+
+    # Assign near-normal conditions across all lags
+    # Retain the observed distribution of all other covariates
+
+    reference_data <- dat
+
+    for (v in lag_terms) {
+
+      reference_data[[v]][] <- "Near normal"
+
+    }
+
+    # Predict reference concentrations on the log scale
+    # Random intercepts are set to zero
+
+    eta_ref <- predict(
+      model$gam,
+      newdata = reference_data,
+      type = "link"
+    )
+
+    # Back-transform predictions using lognormal correction
+    # Average across the analytical population
+
+    mu_ref <- mean(exp(eta_ref + sigma2 / 2) - 1)
+
+
+    #------------------------- Loop across SPI categories ---------------------#
+
+    for (category in spi_categories) {
+
+
+      #----------------------- Cumulative coefficient ------------------------#
+
+      # Identify category-specific coefficients across all included lags
+      terms <- paste0(lag_terms, category)
+
+      # Verify that all required coefficients are available
+      if (!all(terms %in% names(b))) {
+
+        stop("Missing coefficients for ", spi,
+             ", lag 0-", L, ", ", category)
+
+      }
+
+      # Sum lag-specific regression coefficients
+      beta_cum <- sum(b[terms])
+
+
+      #----------------------- Cumulative standard error ---------------------#
+
+      # Account for individual coefficient variances
+      # and covariance between lag-specific coefficients
+
+      se_cum <- sqrt(sum(V[terms, terms, drop = FALSE]))
+
+
+      #---------------------- Wald 95% confidence intervals ------------------#
+
+      # Calculate confidence intervals on the log scale
+
+      CI_lower <- beta_cum - 1.96 * se_cum
+      CI_upper <- beta_cum + 1.96 * se_cum
+
+
+      #------------------- Adjusted nitrate concentration --------------------#
+
+      # Standardized nitrate concentration under the specified SPI category
+
+      mu_spi <- (mu_ref + 1) * exp(beta_cum) - 1
+
+      # Adjusted difference relative to near-normal conditions (mg/L)
+
+      delta <- (mu_ref + 1) * (exp(beta_cum) - 1)
+
+
+      #------------------- Back-transformed confidence intervals -------------#
+
+      # Reference concentration and residual variance are held fixed
+
+      lower <- (mu_ref + 1) * (exp(CI_lower) - 1)
+
+      upper <- (mu_ref + 1) * (exp(CI_upper) - 1)
+
+
+      #---------------------------- Store results ----------------------------#
+
+      results <- rbind(
+        results,
+        data.frame(
+          SPI = spi,
+          Lag_Window = paste0("0-", L),
+          Max_Lag = L,
+          Category = category,
+          N_measurements = nrow(dat),
+          N_unique_wells = length(unique(dat$UnqWellLocID)),
+          N_HUC12 = length(unique(dat$HUC_12)),
+          Beta = beta_cum,
+          SE = se_cum,
+          CI_lower = CI_lower,
+          CI_upper = CI_upper,
+          Residual_Variance = sigma2,
+          Reference_mgL = mu_ref,
+          Predicted_mgL = mu_spi,
+          Difference_mgL = delta,
+          Lower_mgL = lower,
+          Upper_mgL = upper
+        )
+      )
+
+    } # End SPI category loop
+
+  } # End cumulative lag window loop
+
+} # End SPI metric loop
+
+
+#------------------------------ Organize results ------------------------------#
+
+# Correct category spelling for presentation
+results$Category[results$Category == "Severly dry"] <- "Severely dry"
+
+# Define category order
+results$Category <- factor(
+  results$Category,
+  levels = c(
+    "Severely dry",
+    "Moderately dry",
+    "Moderately wet",
+    "Very wet"
+  )
+)
+
+# Organize results by SPI metric, lag window, and exposure category
+results <- results %>%
+  arrange(SPI, Max_Lag, Category)
+
+# Separate results by SPI metric
+results_SPI1 <- results %>%
+  filter(SPI == "spi1")
+
+results_SPI12 <- results %>%
+  filter(SPI == "spi12")
+
+
+#------------------------------- Export results -------------------------------#
+
+write.csv(
+  results_SPI1,
+  "SPI1_Cumulative_Associations.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  results_SPI12,
+  "SPI12_Cumulative_Associations.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  results,
+  "SPI_Cumulative_Associations.csv",
+  row.names = FALSE
+)
