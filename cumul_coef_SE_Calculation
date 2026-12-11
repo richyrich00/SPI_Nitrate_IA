@@ -1,4 +1,4 @@
-## Representative cumulative coefficient and SE calculation (SPI-1, applicable to SPI-12)
+## Representative cumulative coefficient and SE calculation (SPI-1 (_model_SPI1_), applicable to SPI-12)
 
 ### Extract model coefficients and variance-covariance matrix
 b <- coef(model_SPI1$gam)
