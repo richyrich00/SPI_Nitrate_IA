@@ -2,7 +2,9 @@
 
 library(gamm4)
 
-# SPI-1 cumulative lag model (lags 0–11)
+# SPI-1 cumulative lag model for Lag 0–11
+# Models for additional cumulative structures can be modified (e.g. Lag 0, Lag 0-1, Lag 0-2, ... Lag 0-10, and Lag 0-11)
+# for defined cumulative lag statements
 # Reference category: Near normal SPI conditions
 # Outcome: log-transformed nitrate concentration
 
